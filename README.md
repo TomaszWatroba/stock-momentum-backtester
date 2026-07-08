@@ -1,0 +1,121 @@
+# Momentum Screener & Backtester
+
+Finds stocks with strong price momentum on the **US** and **Polish (GPW)** markets,
+and backtests the tactic over ~15 years before you risk money on it.
+
+## Quick start
+
+```powershell
+.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Then in the browser:
+1. **📥 Data** — download market data (Poland ~1 min, US ~20–40 min; free, from
+   Yahoo Finance). Re-run occasionally to refresh; interrupted downloads resume.
+2. **📈 Backtest** — set your starting capital in the sidebar and see what it
+   would have become in actual money, after all buy/sell fees (fees paid are
+   shown separately). Equity curve vs benchmark, drawdowns, yearly returns.
+3. **🔬 Robustness** — parameter heatmap + in-sample/out-of-sample split. Use this
+   before believing any backtest number.
+4. **🎯 Screener** — what to buy *today* with your capital (amounts, share
+   counts, fee estimate), plus a **monthly rebalance planner**: enter what you
+   already hold and get a SELL / KEEP / BUY trade list. The routine: revisit on
+   the last trading day of each month and make only the listed trades.
+
+## The strategy
+
+Classic **12-1 cross-sectional momentum**, the most-documented equity anomaly:
+
+- Each month-end, rank all liquid stocks by their return over the past 12 months,
+  skipping the most recent month (short-term reversal).
+- Hold the top 20; rebalance monthly.
+- **Regime filter:** when the market index (SPY / EPOL) closes below its 200-day
+  moving average, go fully to cash — this is what limits bear-market damage.
+- Realism: trades execute at the *next day's open* (no lookahead), transaction
+  costs 0.10% per side US / 0.35% Poland, positions drift between rebalances.
+
+### Enhancements (on by default, each toggleable in the sidebar)
+
+Every enhancement was ablation-tested on both markets over 2011–2026 before
+becoming a default; anything that didn't help stayed off:
+
+| Enhancement | Effect (tested) | Default |
+|---|---|---|
+| Volatility-adjusted ranking (momentum ÷ vol) | Sharpe up on both markets, US OOS Sharpe 0.56→0.77 | **on** |
+| Inverse-volatility weighting | Sharpe up on both markets | **on** |
+| Portfolio vol cap 25% (Barroso–Santa-Clara) | US max drawdown −41%→−35% at same Sharpe; no effect PL | **on** |
+| Only buy rising stocks | neutral | off |
+
+Use the *"Compare with plain 12-1 momentum"* toggle in the Backtest tab to see
+what the enhancements add on any parameter set.
+
+## Layout
+
+```
+app.py                  Streamlit dashboard
+config.py               markets, costs, liquidity filters, strategy defaults
+src/data/yahoo.py       price downloads (Yahoo Finance), parquet cache in data/
+src/data/universe.py    liquidity filters, benchmark loading
+src/strategy/momentum.py signals: momentum ranks + regime filter
+src/backtest/engine.py  monthly-rebalance simulator
+src/backtest/metrics.py CAGR, Sharpe, drawdown, ...
+src/screener.py         today's picks
+tests/                  engine tests with hand-computed expectations
+```
+
+Run tests: `.venv\Scripts\python.exe -m pytest tests -q`
+
+## Fees (DM BOŚ / bossa.pl schedule)
+
+Commissions are modeled per order with the broker minimum, because the
+minimum is what actually hurts: GPW stocks **0.38% (min 5 PLN)**, US stocks
+**0.29% (min 4 USD)**. Orders whose percentage fee would be below the minimum
+pay the minimum — so the effective cost explodes for small position sizes
+(breakeven ≈ 1,316 PLN / 1,379 USD per order). Small drift adjustments inside
+kept positions are skipped (matching the planner's "KEEP costs nothing").
+
+Measured on the Polish market (default strategy, 19% tax): with **5,000 PLN
+and 20 stocks the minimum fees destroy the account entirely**; at 10,000 PLN
+holding 10 stocks beats holding 20 (33.9k vs 26.4k final); from ~25,000 PLN
+the full 20-stock portfolio wins. The sidebar warns when your position size
+falls below the fee breakeven.
+
+## Taxes (Polish PIT-38, on by default)
+
+The backtest models the 19% Belka tax properly: realized gains and losses net
+within each calendar year, a net loss carries forward up to 5 years (max 50%
+of it per usable year), tax for year Y is paid at the end of April Y+1, and
+fees are deductible. Unrealized gains stay untaxed until sold. The benchmark
+comparison taxes buy-and-hold once, at the final sale — deferral is a real
+advantage of holding, and the dashboard shows it honestly.
+
+Measured impact (10,000 starting capital, 2011–2026, default strategy):
+
+| | Strategy after tax | Buy & hold after tax |
+|---|---|---|
+| Poland | **42,805 PLN** | 16,190 PLN |
+| US | 39,173 USD | **62,538 USD** |
+
+Takeaway for a Polish taxpayer: the edge survives taxes on the Polish market,
+but on the US market the annual tax realization hands the win to buy-and-hold
+SPY.
+
+**IKE/IKZE:** the sidebar has an account-type switch — IKE/IKZE retirement
+accounts pay **no capital gains tax at all**, which removes the strategy's
+biggest handicap (IKZE additionally deducts contributions from income tax).
+Annual contribution limits are not modeled; the backtest assumes the capital
+is already inside the account. For an active strategy like this one, running
+it inside an IKE/IKZE is the single most valuable optimization available.
+
+## Honest caveats
+
+- **Survivorship bias**: Yahoo only has currently listed stocks, so backtests
+  look better than reality (delisted losers are missing).
+- **Momentum crashes**: the strategy concentrates in hot stocks and can draw
+  down hard when manias unwind (see 2021–22 in the US backtest). The liquidity
+  filter (min $5 price, $5M daily turnover) exists to limit this — loosening it
+  makes backtests wilder and less tradeable.
+- Yahoo rate-limits aggressively after large downloads; if a fetch fails with
+  "Too Many Requests", wait a few minutes.
+- Past performance does not guarantee future results. This is a research tool,
+  not investment advice.
