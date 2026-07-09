@@ -20,6 +20,11 @@ class MarketConfig:
     min_median_turnover: float  # median daily value traded (price * volume)
     fee_rate: float           # broker commission per order, fraction
     fee_min: float            # broker minimum per order, in market currency
+    # Trade only the K most liquid names at each date (None = no cap).
+    # Without this, top-20 momentum on the full US listing tape concentrates
+    # in SPAC/meme/ADR manias and loses money; the momentum literature is
+    # a large/mid-cap result.
+    universe_top_k: int | None = None
 
 
 # Commissions follow the DM BOŚ (bossa.pl) schedule for stocks:
@@ -37,6 +42,7 @@ MARKETS = {
         min_median_turnover=5_000_000.0,
         fee_rate=0.0029,
         fee_min=4.0,
+        universe_top_k=500,
     ),
     "pl": MarketConfig(
         code="pl",

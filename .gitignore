@@ -1,4 +1,5 @@
-data/
+# Anchored: a bare "data/" would also ignore src/data/ (lost it once).
+/data/
 .venv/
 __pycache__/
 *.pyc

@@ -31,13 +31,22 @@ Classic **12-1 cross-sectional momentum**, the most-documented equity anomaly:
 - Hold the top 20; rebalance monthly.
 - **Regime filter:** when the market index (SPY / EPOL) closes below its 200-day
   moving average, go fully to cash — this is what limits bear-market damage.
-- Realism: trades execute at the *next day's open* (no lookahead), transaction
-  costs 0.10% per side US / 0.35% Poland, positions drift between rebalances.
+- Realism: trades execute at the *next day's open* (no lookahead), commissions
+  follow the Bossa schedule below (percentage + per-order minimum), positions
+  drift between rebalances.
+- **Universe:** liquid stocks only — and on the US market, only the **500 most
+  liquid names at each date** (point-in-time, no lookahead). Without that cap,
+  top-20 momentum on the full US tape chases SPAC/meme/ADR manias and loses
+  money; the momentum edge documented in the literature is a large/mid-cap
+  result. The Polish list ships with the tool (`src/data/yahoo.py`); put one
+  ticker per line in `data/pl_tickers.txt` to extend it.
 
 ### Enhancements (on by default, each toggleable in the sidebar)
 
 Every enhancement was ablation-tested on both markets over 2011–2026 before
-becoming a default; anything that didn't help stayed off:
+becoming a default; anything that didn't help stayed off (Sharpe figures
+below are from the original test snapshot — re-run the Robustness tab to
+re-measure on current data):
 
 | Enhancement | Effect (tested) | Default |
 |---|---|---|
@@ -74,11 +83,11 @@ pay the minimum — so the effective cost explodes for small position sizes
 (breakeven ≈ 1,316 PLN / 1,379 USD per order). Small drift adjustments inside
 kept positions are skipped (matching the planner's "KEEP costs nothing").
 
-Measured on the Polish market (default strategy, 19% tax): with **5,000 PLN
-and 20 stocks the minimum fees destroy the account entirely**; at 10,000 PLN
-holding 10 stocks beats holding 20 (33.9k vs 26.4k final); from ~25,000 PLN
-the full 20-stock portfolio wins. The sidebar warns when your position size
-falls below the fee breakeven.
+Measured on the Polish market (default strategy, 19% tax, data as of
+2026-07): with **5,000 PLN and 20 stocks the minimum fees destroy the
+account entirely**; holding 10 stocks beats holding 20 at every tested size
+(10k: 33.5k vs 22.2k; 25k: 95.0k vs 87.3k final). The sidebar warns when
+your position size falls below the fee breakeven.
 
 ## Taxes (Polish PIT-38, on by default)
 
@@ -89,16 +98,19 @@ fees are deductible. Unrealized gains stay untaxed until sold. The benchmark
 comparison taxes buy-and-hold once, at the final sale — deferral is a real
 advantage of holding, and the dashboard shows it honestly.
 
-Measured impact (10,000 starting capital, 2011–2026, default strategy):
+Measured impact (10,000 starting capital, 2011–2026, default strategy,
+data snapshot 2026-07):
 
 | | Strategy after tax | Buy & hold after tax |
 |---|---|---|
-| Poland | **42,805 PLN** | 16,190 PLN |
-| US | 39,173 USD | **62,538 USD** |
+| Poland | **22,222 PLN** | 16,302 PLN |
+| US | 19,385 USD | **62,582 USD** |
 
 Takeaway for a Polish taxpayer: the edge survives taxes on the Polish market,
-but on the US market the annual tax realization hands the win to buy-and-hold
-SPY.
+but on the US market the annual tax realization plus per-order minimums hand
+the win — by a wide margin — to buy-and-hold SPY. (These numbers move with
+the data snapshot and universe list; treat the *comparison*, not the exact
+figures, as the result.)
 
 **IKE/IKZE:** the sidebar has an account-type switch — IKE/IKZE retirement
 accounts pay **no capital gains tax at all**, which removes the strategy's
