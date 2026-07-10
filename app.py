@@ -12,10 +12,11 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from config import (BACKTEST_START, BASELINE_PARAMS, DEFAULT_PARAMS, MARKETS,
-                    StrategyParams)
+from config import (BACKTEST_START, BASELINE_PARAMS, BENCHMARKS,
+                    DEFAULT_PARAMS, MARKETS, StrategyParams)
+from src import benchmarks as altbench
 from src import pipeline, screener
-from src.backtest import metrics
+from src.backtest import engine, metrics
 from src.data import universe, yahoo
 
 st.set_page_config(page_title="Momentum Screener & Backtester", layout="wide")
@@ -42,6 +43,12 @@ def get_frames(market: str, mtime: float) -> dict:
 @st.cache_resource(show_spinner="Loading benchmark...")
 def get_benchmark(market: str, day: str) -> pd.Series:
     return universe.load_benchmark(market)
+
+
+@st.cache_resource(show_spinner="Loading comparison benchmarks...")
+def get_alt_benchmarks(market: str, symbols: tuple[str, ...],
+                       day: str) -> dict[str, pd.Series]:
+    return altbench.load_benchmarks(market, list(symbols))
 
 
 @st.cache_data(show_spinner="Running backtest...")
@@ -199,10 +206,65 @@ with tab_bt:
         help="Overlays the unenhanced strategy so you can see what the "
              "sidebar enhancements add.")
 
+    # --- alternative benchmarks: what you would realistically do instead ---
+    DEPOSIT = "DEPOSIT"
+    alt_opts = [s for s in BENCHMARKS if s != cfg.benchmark] + [DEPOSIT]
+    default_extra = ["SPY", DEPOSIT] if market == "pl" else ["ACWI", DEPOSIT]
+    col_sel, col_rate = st.columns([3, 1])
+    extra = col_sel.multiselect(
+        "Also compare against", alt_opts,
+        default=[o for o in default_extra if o in alt_opts],
+        format_func=lambda s: ("Bank deposit / bonds (fixed rate)"
+                               if s == DEPOSIT else BENCHMARKS[s][0]),
+        help="Buy-and-hold alternatives the strategy has to beat to be worth "
+             "the effort. USD-quoted benchmarks are converted to PLN for the "
+             "Polish market — a Polish investor holding them carries USDPLN "
+             "currency risk, and the comparison includes it.")
+    dep_rate = None
+    if DEPOSIT in extra:
+        dep_rate = col_rate.number_input(
+            "Deposit rate (%/yr)", 0.0, 20.0, 4.0, 0.5,
+            help="Gross annual rate of a bank deposit or treasury bonds "
+                 "(rolled over). On a regular account the 19% Belka tax on "
+                 "interest is deducted automatically.") / 100
+
+    alt_eq: dict[str, pd.Series] = {}    # label -> equity curve (starts at 1)
+    alt_money: dict[str, float] = {}     # label -> final money, fees+tax paid
+    syms = tuple(s for s in extra if s != DEPOSIT)
+    if syms:
+        alt_series = get_alt_benchmarks(market, syms,
+                                        str(pd.Timestamp.today().date()))
+        for name, series in alt_series.items():
+            b = engine.benchmark_equity(series, res.equity)
+            if b.index[0] > res.equity.index[0] + pd.Timedelta(days=30):
+                st.caption(f"⚠️ {name}: data only starts {b.index[0].date()} "
+                           "— skipped for this backtest window.")
+                continue
+            label = f"Buy & hold {name}"
+            alt_eq[label] = b
+            alt_money[label] = altbench.buy_hold_final(
+                b.iloc[-1] / b.iloc[0], capital, cfg.fee_rate, cfg.fee_min,
+                TAX_RATE)
+    dep_label = None
+    if dep_rate is not None:
+        net_rate = dep_rate * (1 - TAX_RATE) if TAX_RATE else dep_rate
+        dep_label = (f"Bank deposit {dep_rate:.1%}/yr"
+                     + (" (after Belka)" if TAX_RATE else ""))
+        dep = altbench.deposit_equity(res.equity.index, net_rate)
+        alt_eq[dep_label] = dep
+        alt_money[dep_label] = capital * dep.iloc[-1]   # no fees, tax in rate
+
     table = metrics.comparison_table(res.equity, bench_eq, cfg.benchmark_name,
                                      res.turnover)
     eq = pd.DataFrame({"Momentum strategy": res.equity,
                        f"Buy & hold {cfg.benchmark_name}": bench_eq})
+    for label, b in alt_eq.items():
+        table = pd.concat([table, pd.DataFrame(
+            [metrics.summary(b, label)]).set_index("")])
+        eq[label] = b.reindex(eq.index).ffill().bfill()
+    if dep_label is not None:
+        # A riskless curve has ~zero vol; its Sharpe is meaningless noise.
+        table.loc[dep_label, ["Sharpe", "Sortino", "Monthly win rate"]] = np.nan
     if show_baseline:
         base_p = StrategyParams(lookback_months=lookback, skip_months=max(skip, 0),
                                 top_n=top_n, regime_filter=regime)
@@ -216,12 +278,9 @@ with tab_bt:
     # What the chosen capital would have become, after fees and taxes.
     final_money = ((res.equity.iloc[-1] / res.equity.iloc[0] - res.pending_tax)
                    * capital)
-    bench_raw = bench_eq.iloc[-1] / bench_eq.iloc[0] * capital
-    if TAX_RATE:
-        # Buy & hold pays tax once, on the gain at the final sale.
-        bench_money = bench_raw - max(bench_raw - capital, 0) * TAX_RATE
-    else:
-        bench_money = bench_raw
+    bench_money = altbench.buy_hold_final(
+        bench_eq.iloc[-1] / bench_eq.iloc[0], capital, cfg.fee_rate,
+        cfg.fee_min, TAX_RATE)
     fees_money = res.fees.sum() * capital
     tax_money = (res.taxes.sum() + res.pending_tax) * capital
     c1, c2, c3, c4 = st.columns(4)
@@ -231,8 +290,9 @@ with tab_bt:
                    "not yet due at the end of the backtest.")
     c2.metric("Same money in benchmark", f"{bench_money:,.0f}",
               delta=f"{bench_money - capital:+,.0f}",
-              help="Buy & hold, taxed once on the gain when sold at the end "
-                   "— tax deferral is a real advantage of holding.")
+              help="Buy & hold, after one buy and one sell commission, taxed "
+                   "once on the gain when sold at the end — tax deferral is "
+                   "a real advantage of holding.")
     c3.metric("Total fees paid", f"{fees_money:,.0f} {cfg.currency}",
               help="Buy+sell commissions across every rebalance, already "
                    "deducted from the final value.")
@@ -242,6 +302,34 @@ with tab_bt:
               help="19% of each year's net realized gain, after loss "
                    "offsets. Includes tax still owed at the end."
               if TAX_RATE else None)
+
+    if alt_money:
+        st.markdown("**Was it worth it?** — same money in each alternative, "
+                    "after all commissions and taxes:")
+        money_rows = [
+            {"Alternative": "Momentum strategy (this backtest)",
+             f"Final value ({cfg.currency})": final_money},
+            {"Alternative": f"Buy & hold {cfg.benchmark_name}",
+             f"Final value ({cfg.currency})": bench_money},
+        ]
+        money_rows += [{"Alternative": label,
+                        f"Final value ({cfg.currency})": fin}
+                       for label, fin in alt_money.items()]
+        money = pd.DataFrame(money_rows).set_index("Alternative")
+        money["Profit"] = money.iloc[:, 0] - capital
+        money["vs strategy"] = money.iloc[:, 0] - final_money
+        st.dataframe(money.style.format({
+            f"Final value ({cfg.currency})": "{:,.0f}",
+            "Profit": "{:+,.0f}",
+            "vs strategy": "{:+,.0f}",
+        }), use_container_width=True)
+        beaten = int((money["vs strategy"].iloc[1:] < 0).sum())
+        st.caption(f"The strategy beats {beaten} of {len(money) - 1} "
+                   "alternatives on this window. Buy & hold rows pay one "
+                   "buy and one sell commission and are taxed once at the "
+                   "final sale; the deposit rate is net of Belka tax. "
+                   "Remember the strategy also costs monthly attention — "
+                   "an alternative within a few percent effectively wins.")
 
     fmt = {"CAGR": "{:.1%}", "Max drawdown": "{:.1%}", "Annual vol": "{:.1%}",
            "Monthly win rate": "{:.1%}", "Total return": "{:.1%}",

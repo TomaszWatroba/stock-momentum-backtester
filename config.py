@@ -60,6 +60,19 @@ MARKETS = {
 }
 
 
+# Alternative buy-and-hold benchmarks for the "is this even worth doing"
+# comparison: Yahoo symbol -> (display name, quote currency). All have
+# history back to at least 2009. USD-quoted series are converted to PLN
+# (via USDPLN) when compared against the Polish market.
+BENCHMARKS = {
+    "SPY": ("S&P 500 (SPY)", "USD"),
+    "QQQ": ("Nasdaq-100 (QQQ)", "USD"),
+    "ACWI": ("World stocks (ACWI)", "USD"),
+    "EPOL": ("Poland (EPOL)", "USD"),
+    "GLD": ("Gold (GLD)", "USD"),
+}
+
+
 @dataclass(frozen=True)
 class StrategyParams:
     lookback_months: int = 12   # momentum measurement window

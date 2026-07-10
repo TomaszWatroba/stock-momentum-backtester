@@ -14,7 +14,9 @@ Then in the browser:
    Yahoo Finance). Re-run occasionally to refresh; interrupted downloads resume.
 2. **📈 Backtest** — set your starting capital in the sidebar and see what it
    would have become in actual money, after all buy/sell fees (fees paid are
-   shown separately). Equity curve vs benchmark, drawdowns, yearly returns.
+   shown separately). Equity curve vs benchmark, drawdowns, yearly returns —
+   plus a **"was it worth it?" comparison** against alternatives you could
+   have bought instead (see below).
 3. **🔬 Robustness** — parameter heatmap + in-sample/out-of-sample split. Use this
    before believing any backtest number.
 4. **🎯 Screener** — what to buy *today* with your capital (amounts, share
@@ -73,6 +75,25 @@ tests/                  engine tests with hand-computed expectations
 ```
 
 Run tests: `.venv\Scripts\python.exe -m pytest tests -q`
+
+## "Was it worth it?" — alternative benchmarks
+
+Beating the local index isn't the bar; beating *what you'd realistically do
+instead* is. The Backtest tab compares the strategy, money-for-money, against
+a selectable set of buy-and-hold alternatives:
+
+- **S&P 500 (SPY)**, **Nasdaq-100 (QQQ)**, **World stocks (ACWI)**,
+  **Poland (EPOL)**, **Gold (GLD)** — each charged one buy and one sell
+  commission (Bossa schedule, minimums included) and taxed once at the final
+  sale, so buy-and-hold keeps its real tax-deferral advantage.
+- **Bank deposit / treasury bonds** at a rate you set — the Belka tax on
+  interest is deducted for regular accounts. This is the "do nothing" floor.
+
+For the Polish market, USD-quoted benchmarks are **converted to PLN via the
+USDPLN rate**: a Polish investor holding SPY carries currency risk, and the
+comparison includes it. Typical finding on the data snapshot of 2026-07:
+Polish momentum beats EPOL and a deposit decisively, but simply buying SPY
+in PLN beat it — worth knowing before committing to a monthly routine.
 
 ## Fees (DM BOŚ / bossa.pl schedule)
 

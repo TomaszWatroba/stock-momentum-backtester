@@ -349,30 +349,40 @@ def download_market(market: str, progress=None) -> dict:
 
 
 # ---------------------------------------------------------------- benchmark
-def _download_benchmark(market: str) -> None:
-    cfg = MARKETS[market]
-    df = yf.download(cfg.benchmark, start=DOWNLOAD_START, auto_adjust=True,
+def _download_close(symbol: str, path: Path) -> None:
+    df = yf.download(symbol, start=DOWNLOAD_START, auto_adjust=True,
                      progress=False)
     if df is None or df.empty:
-        raise RuntimeError(f"Could not download benchmark {cfg.benchmark}")
+        raise RuntimeError(f"Could not download {symbol}")
     close = df["Close"]
     if isinstance(close, pd.DataFrame):          # newer yfinance: (field, ticker)
         close = close.iloc[:, 0]
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame({"close": close.dropna()}).to_parquet(_bench_path(market))
+    pd.DataFrame({"close": close.dropna()}).to_parquet(path)
+
+
+def _load_close(symbol: str, path: Path, max_age_days: float) -> pd.Series:
+    """Cached close series; refetched from Yahoo when the cache is stale."""
+    stale = (not path.exists()
+             or time.time() - path.stat().st_mtime > max_age_days * 86400)
+    if stale:
+        try:
+            _download_close(symbol, path)
+        except Exception:
+            if not path.exists():
+                raise
+    s = pd.read_parquet(path)["close"]
+    s.index = pd.DatetimeIndex(s.index)
+    return s.rename(symbol)
 
 
 def load_benchmark(market: str, max_age_days: float = 1.0) -> pd.Series:
-    """Benchmark close series; refetched from Yahoo when the cache is stale."""
-    p = _bench_path(market)
-    stale = (not p.exists()
-             or time.time() - p.stat().st_mtime > max_age_days * 86400)
-    if stale:
-        try:
-            _download_benchmark(market)
-        except Exception:
-            if not p.exists():
-                raise
-    s = pd.read_parquet(p)["close"]
-    s.index = pd.DatetimeIndex(s.index)
-    return s.rename(MARKETS[market].benchmark)
+    """The market's primary benchmark (also drives the regime filter)."""
+    return _load_close(MARKETS[market].benchmark, _bench_path(market),
+                       max_age_days)
+
+
+def load_symbol(symbol: str, max_age_days: float = 1.0) -> pd.Series:
+    """Any single Yahoo symbol (extra benchmarks, FX rates like PLN=X)."""
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", symbol)
+    return _load_close(symbol, DATA_DIR / f"sym_{safe}.parquet", max_age_days)
